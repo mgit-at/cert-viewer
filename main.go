@@ -111,7 +111,7 @@ type jsonAltname struct {
 	URL   []string `json:"url"`
 }
 
-type decodeerror error
+type decodeerror struct{ error }
 
 // set by the release build via -ldflags "-X main.version=..."
 var version = "(devel)"
@@ -150,10 +150,11 @@ func run() error {
 	}
 	if *versionflag {
 		// binaries built with "go install" only know their module version
-		if bi, ok := debug.ReadBuildInfo(); ok && version == "(devel)" && bi.Main.Version != "" {
-			version = bi.Main.Version
+		v := version
+		if bi, ok := debug.ReadBuildInfo(); ok && v == "(devel)" && bi.Main.Version != "" {
+			v = bi.Main.Version
 		}
-		fmt.Println("cert-viewer", version)
+		fmt.Println("cert-viewer", v)
 		os.Exit(0)
 	}
 	// show the help message instead of an error when called without arguments
@@ -183,8 +184,7 @@ func run() error {
 		}
 
 		if err := certlist.parse(nblocklist); err != nil {
-			switch err.(type) {
-			case decodeerror:
+			if errors.As(err, new(decodeerror)) {
 				return fmt.Errorf("failed to decode: %w", err)
 			}
 			return fmt.Errorf("failed to parse: %w", err)
@@ -213,11 +213,6 @@ func isSelfSignedRoot(cert *x509.Certificate) bool {
 		return string(cert.AuthorityKeyId) == string(cert.SubjectKeyId) && cert.IsCA
 	}
 	return cert.Subject.String() == cert.Issuer.String() && cert.IsCA
-}
-
-// compareCert compares if two certificates are the same.
-func compareCert(cert1, cert2 *x509.Certificate) bool {
-	return cert1.Equal(cert2)
 }
 
 // decodePEM returns a slice of pem blocks from byte slice.
@@ -261,21 +256,21 @@ func findPEMBlock(data []byte) ([]byte, []byte, error) {
 	if bytes.HasPrefix(data, pemStart[1:]) {
 		rest = rest[len(pemStart)-1:]
 	} else if i := bytes.Index(data, pemStart); i >= 0 {
-		return nil, nil, decodeerror(fmt.Errorf("failed to find PEM block (unexpected symbol(s): \"%q\")", string(data[:i])))
+		return nil, nil, decodeerror{fmt.Errorf("failed to find PEM block (unexpected symbol(s): \"%q\")", string(data[:i]))}
 	} else {
-		return nil, nil, decodeerror(fmt.Errorf("failed to find PEM block (no \"\\n-----BEGIN TYPE-----\"), in this input: \"%q\"", string(data)))
+		return nil, nil, decodeerror{fmt.Errorf("failed to find PEM block (no \"\\n-----BEGIN TYPE-----\"), in this input: \"%q\"", string(data))}
 	}
 
 	typeLine, rest := getLine(rest)
 	if !bytes.HasSuffix(typeLine, pemEndOfLine) {
-		return nil, nil, decodeerror(fmt.Errorf("failed to find PEM block (no \"----\"- after \"-----BEGIN TYPE\")"))
+		return nil, nil, decodeerror{fmt.Errorf("failed to find PEM block (no \"----\"- after \"-----BEGIN TYPE\")")}
 	}
 	typeLine = typeLine[0 : len(typeLine)-len(pemEndOfLine)]
 	endIndex := bytes.Index(rest, pemEnd)
 	endTrailerIndex := endIndex + len(pemEnd)
 
 	if endIndex < 0 {
-		return nil, nil, decodeerror(fmt.Errorf("failed to find PEM block (no \"\\n-----END TYPE-----\")"))
+		return nil, nil, decodeerror{fmt.Errorf("failed to find PEM block (no \"\\n-----END TYPE-----\")")}
 	}
 
 	// After the "-----" of the ending line, there should be the same type
@@ -284,26 +279,26 @@ func findPEMBlock(data []byte) ([]byte, []byte, error) {
 	endTrailerLen := len(typeLine) + len(pemEndOfLine)
 
 	if len(endTrailer) < endTrailerLen {
-		return nil, nil, decodeerror(fmt.Errorf("failed to find PEM block (no \"TYPE-----\" after \"-----END \")"))
+		return nil, nil, decodeerror{fmt.Errorf("failed to find PEM block (no \"TYPE-----\" after \"-----END \")")}
 	}
 
 	restOfEndLine := endTrailer[endTrailerLen:]
 	endTrailer = endTrailer[:endTrailerLen]
 	if !bytes.HasPrefix(endTrailer, typeLine) ||
 		!bytes.HasSuffix(endTrailer, pemEndOfLine) {
-		return nil, nil, decodeerror(fmt.Errorf("failed to find PEM block (wrong \"TYPE\" or no \"-----\")"))
+		return nil, nil, decodeerror{fmt.Errorf("failed to find PEM block (wrong \"TYPE\" or no \"-----\")")}
 	}
 
 	// The line must end with only whitespace.
 	s, rest := getLine(restOfEndLine)
 	if len(s) != 0 {
-		return nil, nil, decodeerror(fmt.Errorf("failed to find PEM block (found non whitespace)"))
+		return nil, nil, decodeerror{fmt.Errorf("failed to find PEM block (found non whitespace)")}
 	}
 	data = data[:len(data)-len(restOfEndLine)]
 
 	validate := data[len(pemStart)+len(pemEndOfLine)+len(typeLine) : len(data)]
 	if i := bytes.Index(validate, pemStart[1:]); i >= 0 {
-		return nil, nil, decodeerror(fmt.Errorf("failed to find PEM block (two \"-----BEGIN TYPE-----\" found"))
+		return nil, nil, decodeerror{fmt.Errorf("failed to find PEM block (two \"-----BEGIN TYPE-----\" found")}
 	}
 	return bytes.TrimSpace(data), bytes.TrimSpace(rest), nil
 }
@@ -343,7 +338,7 @@ nextBlock:
 		}
 
 		for idx, ent := range *el {
-			if compareCert(c, ent.cert) {
+			if c.Equal(ent.cert) {
 				(*el)[idx].source = append((*el)[idx].source, bi.src)
 				continue nextBlock
 			}
@@ -447,7 +442,7 @@ func isSubchain(mainchain, subchain []*x509.Certificate) bool {
 	}
 
 	for i := 0; i < len(subchain); i++ {
-		if !compareCert(mainchain[len(mainchain)-i-1], subchain[len(subchain)-i-1]) {
+		if !mainchain[len(mainchain)-i-1].Equal(subchain[len(subchain)-i-1]) {
 			return false
 		}
 	}
@@ -485,7 +480,7 @@ func (el entryList) getEntryfromChain(certval *x509.Certificate) entry {
 	}
 
 	for i, e := range el {
-		if compareCert(e.cert, certval) {
+		if e.cert.Equal(certval) {
 			el[i].inChain = true
 			certentry = e
 			break

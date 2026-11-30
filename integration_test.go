@@ -87,9 +87,9 @@ func TestCLIErrors(t *testing.T) {
 		{"missing file", filepath.Join(t.TempDir(), "missing.pem"), "failed to stat file"},
 		{"directory only", t.TempDir(), "No certificates found"},
 		{"only a key", writeFile(t, "key.pem", pki.leaf.keyPEM(t)), "No certificates found"},
-		{"not a certificate", writeFile(t, "hello.txt", []byte("hello world\n")), "failed to decode"},
+		{"not a certificate", writeFile(t, "hello.txt", []byte("hello world\n")), "failed to decode: failed at file"},
 		{"garbage after certificate", writeFile(t, "garbage.pem", pki.leaf.pem(), []byte("garbage\n")), "failed to decode"},
-		{"broken certificate", writeFile(t, "broken.pem", []byte(pemA+"\n")), "failed to parse"},
+		{"broken certificate", writeFile(t, "broken.pem", []byte(pemA+"\n")), "failed to parse: failed to parse block"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -153,7 +153,7 @@ func TestCLIJSON(t *testing.T) {
 	if !leaf.Validity.NotAfter.Equal(pki.leaf.cert.NotAfter) {
 		t.Errorf("not after = %v, want %v", leaf.Validity.NotAfter, pki.leaf.cert.NotAfter)
 	}
-	// the key was misspelled once, and is not seen when decoding into jsonEntry
+	// decoding into jsonEntry cannot show a wrong key name
 	expectContains(t, stdout, `"url": [`)
 
 	unverified := entries[3]

@@ -22,6 +22,13 @@ $ sudo dpkg -i cert-viewer_*_linux_amd64.deb
 ```sh
 $ go install github.com/mgit-at/cert-viewer@latest
 ```
+### Verifying a release
+Every release artifact from v1.0.1 on has a signed build provenance attestation:
+it proves the file was built by this repository's release workflow from the
+tagged commit.
+```sh
+$ gh attestation verify cert-viewer_1.0.1_linux_amd64.tar.gz -R mgit-at/cert-viewer
+```
 ## Usage:
 ```sh
 usage: cert-viewer [<flags>] <name>...
@@ -48,7 +55,7 @@ as reference, releases are built with [GoReleaser](https://goreleaser.com).
 ### Release:
 1. tag and push: `git tag -a v1.2.3 -m v1.2.3 && git push origin v1.2.3`
 2. the release workflow builds binaries, debian packages and checksums with
-   GoReleaser and creates a draft release on GitHub
+   GoReleaser, attests them and creates a draft release on GitHub
 3. review and publish the draft release
 
 To build the release artifacts locally: `goreleaser release --snapshot --clean`

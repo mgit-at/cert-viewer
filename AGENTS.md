@@ -22,6 +22,11 @@ here, the Project Notes win.
   and make tools and scripts exit non-zero on failure.
 - **Security is not optional.** Never build shell commands, queries or paths by pasting
   in untrusted input; use the safe API. Keep secrets out of code, logs and output.
+- **Least privilege by default.** Give every process, service, key and token only what
+  its job needs, and split a job when its steps need different rights: the step that
+  needs root gets no network, the step that needs the network gets no root. This is
+  part of the smallest correct solution, not an extra. If you propose something less
+  restricted, say so and why.
 
 ## Dependencies
 - Don't add a dependency without explicit approval. If one would clearly save effort,
